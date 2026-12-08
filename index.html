@@ -204,6 +204,9 @@
   .game-pick .new{position:absolute;top:8px;left:10px;padding:2px 9px;border-radius:10px;background:#ff5d5d;color:#fff;
     font-size:11px;font-weight:600;box-shadow:0 0 10px rgba(255,93,93,.6)}
   .lb-cap{font-size:12px;color:var(--muted);margin:-4px 2px 8px}
+  .net{display:inline-block;vertical-align:middle;margin-left:6px;padding:2px 9px;border-radius:10px;font-size:11px;font-weight:400;
+    letter-spacing:0;white-space:nowrap;color:var(--muted);background:rgba(255,255,255,.1)}
+  .net.on{color:#8dffbf;background:rgba(63,207,120,.18)}
   @media(max-width:420px){.tab{font-size:13px;padding:9px 2px}}
   .mini-back,.mini-face{width:34px;height:46px;border-radius:6px;border:2px solid #e8c27a;display:flex;align-items:center;justify-content:center}
   .mini-back{background:repeating-linear-gradient(45deg,#16335c 0 5px,#1f4478 5px 10px)}
@@ -405,12 +408,12 @@
             <li><b>ไอเทม:</b> R ยิงรัว · S กระจาย · ◎ โล่ · ◆ ตอร์ปิโด · ✦ พลัง · ♥ ชีวิต</li>
             <li><b>คอมโบ:</b> ยิงตกต่อเนื่องโดยไม่โดนยิง ตัวคูณสูงสุด ×3 — ผ่านให้ครบ 6 ภารกิจเพื่อกอบกู้กาแล็กซี!</li>
           </ol>
-          <div class="hint">🎧 เปิดเสียงด้วยนะ — มีดนตรีและเอฟเฟกต์ประกอบ · บนมือถือเกมจะเปิดเต็มจอแนวตั้ง</div>
+          <div class="hint">🎧 เปิดเสียงด้วยนะ — มีดนตรีและเอฟเฟกต์ประกอบ · บนมือถือเกมจะเปิดเต็มจอ เล่นได้ทั้งแนวตั้งและแนวนอน</div>
         </div>
       </div>
 
       <div class="card">
-        <h2>🏆 Dashboard &amp; Leaderboard</h2>
+        <h2>🏆 Dashboard &amp; Leaderboard <span class="net" id="netBadge"></span></h2>
         <div class="tabs">
           <button class="tab on" data-tab="merge">Merge</button>
           <button class="tab" data-tab="memory">Memory</button>
@@ -568,8 +571,8 @@ const GAME_TH={merge:'Villain Merge',memory:'Pixel Memory',space:'Star Rebels'};
 function addScore(name,team,score,game){
   const s=loadScores(); s.push({name,team,score,game,t:Date.now()}); saveScores(s);
 }
-function topPlayers(game){
-  // best score per (name, team) in one game
+function localTop(game){
+  // best score per (name, team) in one game, on this device
   const best={};
   for(const e of loadScores()){
     if(gameOf(e)!==game) continue;
@@ -578,15 +581,75 @@ function topPlayers(game){
   }
   return Object.values(best).sort((a,b)=>b.score-a.score).slice(0,10);
 }
-function teamStats(){
+function localTeams(){
   const st={}; for(const t in TEAMS) st[t]={total:0,games:0,best:0,merge:0,memory:0,space:0,players:new Set()};
   for(const e of loadScores()){ const s=st[e.team]; if(!s) continue;
     s.total+=e.score; s.games++; s.best=Math.max(s.best,e.score); s[gameOf(e)]+=e.score; s.players.add(e.name.toLowerCase()); }
-  return Object.entries(st).sort((a,b)=>b[1].total-a[1].total);
+  for(const t in st) st[t].players=st[t].players.size;
+  return st;
 }
 const myBest=(name,team,game)=>loadScores().filter(e=>gameOf(e)===game&&e.name.toLowerCase()===name.toLowerCase()&&e.team===team)
   .reduce((m,e)=>Math.max(m,e.score),0);
 const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- shared online leaderboard ----------
+   On Vercel, api/scores (a serverless function with an Upstash Redis database) keeps one leaderboard for everyone.
+   Without it (opened as a file, GitHub Pages, database not connected yet, offline) the boards show this device's
+   scores. Every score is also kept on the device, and scores that could not be sent wait in a queue. */
+const NET={on:false,data:null,me:null,want:null,busy:false};
+const PEND='villainMerge.pending.v1';
+const pending=()=>{try{return JSON.parse(localStorage.getItem(PEND))||[]}catch{return[]}};
+const setPending=a=>{try{localStorage.setItem(PEND,JSON.stringify(a.slice(-30)))}catch{}};
+async function netCall(opt){
+  if(location.protocol==='file:') return null;
+  const ac=new AbortController(), to=setTimeout(()=>ac.abort(),9000);
+  try{ const r=await fetch('api/scores',Object.assign({cache:'no-store',signal:ac.signal},opt||{})); return await r.json(); }
+  catch(e){ return null; } finally{ clearTimeout(to); }
+}
+function netApply(j){
+  if(!j||!j.ok||!j.top||!j.teams) return false;
+  if(NET.data&&j.t<NET.data.t) return true;            // an older cached copy than the one shown: keep ours
+  NET.on=true; NET.data=j; renderBoards(); return true;
+}
+async function netLoad(){ if(netApply(await netCall())) netFlush(); }
+async function netFlush(){                              // send queued scores, oldest first
+  if(NET.busy) return; NET.busy=true;
+  try{
+    let q=pending();
+    while(q.length){
+      const e=q[0], j=await netCall({method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name:e.name,team:e.team,game:e.game,score:e.score})});
+      if(!j||(!j.ok&&j.error!=='bad-input')) break;    // offline, busy or no database yet: try again later
+      q=pending().filter(x=>x.id!==e.id); setPending(q);
+      if(j.ok&&netApply(j)&&NET.want===e.id){ NET.me=j.me||null; const el=$('oRank'); if(el&&el.dataset.id===e.id) el.innerHTML=rankHTML(e.game,e.score); }
+    }
+  } finally{ NET.busy=false; }
+}
+function topPlayers(game){ return NET.on?(NET.data.top[game]||[]):localTop(game); }
+function teamStats(){
+  const blank={total:0,games:0,best:0,merge:0,memory:0,space:0,players:0}, src=NET.on?NET.data.teams:localTeams();
+  return Object.keys(TEAMS).map(t=>[t,Object.assign({},blank,src[t])]).sort((a,b)=>b[1].total-a[1].total);
+}
+const isMe=e=>!!player.name&&e.name.toLowerCase()===player.name.toLowerCase()&&e.team===player.team;
+function submitScore(game,score){
+  addScore(player.name,player.team,score,game);
+  if(NET.on){                                           // show it right away; the server's answer replaces this
+    const d=NET.data, list=d.top[game]||(d.top[game]=[]), cur=list.find(isMe);
+    if(!cur) list.push({name:player.name,team:player.team,score}); else if(score>cur.score) cur.score=score;
+    list.sort((a,b)=>b.score-a.score); if(list.length>10) list.length=10;
+    const t=d.teams[player.team]; if(t){ t.total+=score; t.games++; t.best=Math.max(t.best,score); t[game]=(t[game]||0)+score; }
+  }
+  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name:player.name,team:player.team,game,score};
+  setPending(pending().concat(e)); NET.want=e.id; NET.me=null; netFlush();
+  return e.id;
+}
+function rankHTML(game,score){
+  const i=topPlayers(game).findIndex(e=>isMe(e)&&e.score===score);
+  if(i>=0) return `🏆 ติดอันดับ ${i+1} ใน Top 10 ${GAME_TH[game]}!`;
+  const me=NET.me&&NET.me.game===game?NET.me:null, best=Math.max(myBest(player.name,player.team,game),me?me.best:0);
+  return (me&&me.rank!=null?`อันดับที่ ${(me.rank+1).toLocaleString()} จาก ${me.of.toLocaleString()} คน · `:'')+`สถิติสูงสุดของคุณ: ${best.toLocaleString()}`;
+}
+const rankLine=(game,score,id)=>`<span id="oRank" data-id="${id}">${rankHTML(game,score)}</span>`;
 
 /* ================= START SCREEN ================= */
 const $=id=>document.getElementById(id);
@@ -674,15 +737,21 @@ function renderBoards(){
   $('tab-teams').innerHTML=ts.map(([t,s],i)=>`<div class="teambar">
       <div class="row"><span>${i===0&&s.total>0?'👑 ':''}<span class="chip c-${t}"></span><b>${TEAMS[t].th}</b></span><b>${s.total.toLocaleString()} แต้ม</b></div>
       <div class="bar"><div class="fill" style="width:${s.total/max*100}%;background:${TEAMS[t].c}"></div></div>
-      <div class="sub">${s.players.size} ผู้เล่น · ${s.games} เกม · Merge ${s.merge.toLocaleString()} · Memory ${s.memory.toLocaleString()} · Space ${s.space.toLocaleString()} · สูงสุด ${s.best.toLocaleString()}</div>
+      <div class="sub">${s.players.toLocaleString()} ผู้เล่น · ${s.games.toLocaleString()} เกม · Merge ${s.merge.toLocaleString()} · Memory ${s.memory.toLocaleString()} · Space ${s.space.toLocaleString()} · สูงสุด ${s.best.toLocaleString()}</div>
     </div>`).join('')+'<div class="hint">คะแนนทีม = ผลรวมคะแนนทุกเกม (ทั้ง 3 เกม) ของสมาชิกในทีม</div>';
   $('dTeams').innerHTML=ts.map(([t,s])=>`<div class="${t===player.team?'mine':''}"><span><span class="chip c-${t}"></span>${TEAMS[t].th}</span><b>${s.total.toLocaleString()}</b></div>`).join('');
+  const nb=$('netBadge'); nb.className='net'+(NET.on?' on':'');
+  nb.textContent=NET.on?'🌐 ออนไลน์':'📱 เครื่องนี้';
+  nb.title=NET.on?'อันดับรวมของทุกคนที่เล่นเว็บนี้':'คะแนนที่เล่นบนเครื่องนี้เท่านั้น';
 }
 renderBoards(); setTab(player.game);
+netLoad();                                               // switch to the shared online boards when the server has them
+setInterval(()=>{ if($('start').classList.contains('active')&&!document.hidden) netLoad(); },30000);
+addEventListener('online',netFlush);
 
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.id===id)); window.scrollTo(0,0);}
 function goHome(){ running=false; memStop(); if(window.SW&&SW.stop) SW.stop(); $('over').classList.remove('show'); $('oContRow').style.display='none';
-  renderBoards(); setTab(player.game); show('start'); }
+  renderBoards(); setTab(player.game); show('start'); netLoad(); }
 
 /* ================= STAR REBELS ================= */
 let spaceFrom=0;
@@ -691,18 +760,16 @@ function spaceStart(again,from=0){
   SW.start({name:player.name,team:player.team,color:TEAMS[player.team].c,crawl:!again,from,onEnd:spaceEnd});
 }
 function spaceEnd(r){
-  if(r.result==='quit'){ if(r.score>0) addScore(player.name,player.team,r.score,'space'); goHome(); return; }
+  if(r.result==='quit'){ if(r.score>0) submitScore('space',r.score); goHome(); return; }
   spaceFrom=r.stage-1;
   $('oContRow').style.display=r.result==='lose'&&r.stage>1?'':'none';
-  addScore(player.name,player.team,r.score,'space');
-  const rank=topPlayers('space').findIndex(e=>e.name.toLowerCase()===player.name.toLowerCase()&&e.team===player.team&&e.score===r.score);
-  const best=myBest(player.name,player.team,'space');
+  const sid=submitScore('space',r.score);
   $('oTitle').textContent=r.result==='win'?'ชัยชนะของฝ่ายกบฏ! 🎖':'ภารกิจล้มเหลว';
   $('oHero').src=r.img; $('oHero').style.imageRendering='';
   $('oScore').textContent=r.score.toLocaleString();
   $('oMsg').innerHTML=`${esc(player.name)} · ${TEAMS[player.team].th}<br>`+
     (r.result==='win'?'ปกป้องกาแล็กซีสำเร็จครบทั้ง 6 ภารกิจ!':`ไปถึงภารกิจที่ ${r.stage}/${r.stages}`)+` · ยิงตก ${r.kills.toLocaleString()} ลำ<br>`+
-    (rank>=0?`🏆 ติดอันดับ ${rank+1} ใน Top 10 Star Rebels!`:`สถิติสูงสุดของคุณ: ${best.toLocaleString()}`)+
+    rankLine('space',r.score,sid)+
     `<br>+${r.score.toLocaleString()} แต้มให้${TEAMS[player.team].th}!`;
   renderBoards();
   $('over').classList.add('show');
@@ -870,12 +937,11 @@ function checkDanger(dt){
 }
 function gameOver(){
   running=false;
-  addScore(player.name,player.team,score,'merge');
-  const rank=topPlayers('merge').findIndex(e=>e.name.toLowerCase()===player.name.toLowerCase()&&e.team===player.team&&e.score===score);
+  const sid=submitScore('merge',score);
   const best=myBest(player.name,player.team,'merge');
   $('oTitle').textContent='จบเกม!'; $('oScore').textContent=score.toLocaleString(); $('oHero').src=src(topLevel); $('oHero').style.imageRendering='';
   $('oMsg').innerHTML=`${esc(player.name)} · ${TEAMS[player.team].th}<br>`+
-    (rank>=0?`🎉 ติดอันดับ ${rank+1} ใน Top 10!`:`สถิติสูงสุดของคุณ: ${best.toLocaleString()}`)+
+    rankLine('merge',score,sid)+
     `<br>ร่างใหญ่สุด: ${CHARS[topLevel].n}`+
     `<br>+${score.toLocaleString()} แต้มให้${TEAMS[player.team].th}!`;
   renderBoards(); $('dBest').textContent=$('mBest').textContent=best.toLocaleString();
@@ -1076,9 +1142,7 @@ function memWin(){
   const timeBonus=Math.max(0,Math.round((d.pairs*10-secs)*5*d.mult));
   const perfect=mem.moves===d.pairs?Math.round(500*d.mult):0;
   mem.score+=timeBonus+perfect; memHUD();
-  addScore(player.name,player.team,mem.score,'memory');
-  const rank=topPlayers('memory').findIndex(e=>e.name.toLowerCase()===player.name.toLowerCase()&&e.team===player.team&&e.score===mem.score);
-  const best=myBest(player.name,player.team,'memory');
+  const sid=submitScore('memory',mem.score);
   const pick=mem.cards[Math.random()*mem.cards.length|0];
   $('oTitle').textContent='ชนะแล้ว! 🎉';
   $('oHero').src=pick.img; $('oHero').style.imageRendering='pixelated';
@@ -1087,7 +1151,7 @@ function memWin(){
   $('oMsg').innerHTML=`${esc(player.name)} · ${TEAMS[player.team].th} · ${diffTh} / ${modeTh}<br>`+
     `⏱ ${$('memTime').textContent} · ${mem.moves} ครั้ง<br>`+
     `โบนัสเวลา +${timeBonus.toLocaleString()}`+(perfect?` · Perfect! +${perfect.toLocaleString()}`:'')+'<br>'+
-    (rank>=0?`🏆 ติดอันดับ ${rank+1} ใน Top 10 Memory!`:`สถิติสูงสุดของคุณ: ${best.toLocaleString()}`)+
+    rankLine('memory',mem.score,sid)+
     `<br>+${mem.score.toLocaleString()} แต้มให้${TEAMS[player.team].th}!`;
   renderBoards();
   $('over').classList.add('show');
