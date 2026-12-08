@@ -1,0 +1,181 @@
+/* ===== Star Rebels (space shooter) ===== */
+body.sw-on{overflow:hidden}
+#space.touch kbd{display:none}
+#space.screen{position:fixed;inset:0;padding:0;min-height:0;overflow:hidden;background:#000;z-index:3;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:'Mitr',sans-serif}
+#space.active{display:block}
+#swCanvas{position:absolute;inset:0;display:block}
+#space.crawl .sw-hud,#space.crawl .sw-bottom,#space.crawl .sw-bosswrap{opacity:0;pointer-events:none}
+.sw-hud,.sw-bottom,.sw-bosswrap{transition:opacity .6s}
+.sw-hud{position:absolute;top:0;left:0;right:0;z-index:4;display:flex;align-items:flex-start;gap:10px;pointer-events:none;
+  padding:max(10px,env(safe-area-inset-top)) 12px 0}
+.sw-score{min-width:104px;line-height:1}
+.sw-score small{display:block;font-size:11px;color:#8fb3c9;margin-bottom:3px}
+.sw-score b{font-family:'Orbitron','Mitr',sans-serif;font-size:23px;font-weight:700;color:#fff;letter-spacing:1px;text-shadow:0 0 12px var(--team)}
+.sw-mult{display:inline-block;margin-left:6px;font-family:'Orbitron',sans-serif;font-size:13px;font-weight:700;color:#ffd84a;text-shadow:0 0 8px rgba(255,216,74,.6)}
+.sw-center{flex:1;min-width:0;text-align:center;padding-top:2px}
+.sw-stage{font-size:12.5px;color:#cfe7f5;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.sw-stage small{margin-left:6px;font-size:.92em;opacity:.72}
+@media(max-width:540px){.sw-stage small{display:block;margin:1px 0 0;overflow:hidden;text-overflow:ellipsis}}
+.sw-bosswrap{position:absolute;left:12px;right:12px;top:calc(max(10px,env(safe-area-inset-top)) + 46px);z-index:4;text-align:center;pointer-events:none}
+.sw-bossbar{display:none;margin:0 auto;width:min(92%,460px);height:9px;border-radius:6px;background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,90,90,.55);overflow:hidden}
+.sw-bossbar.on{display:block}
+.sw-bossbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff2d2d,#ffa63b);box-shadow:0 0 12px #ff3b3b;transition:width .15s}
+.sw-bossname{font-size:11.5px;color:#ff9a9a;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px #000}
+.sw-right{display:flex;align-items:center;gap:6px;pointer-events:auto}
+.sw-lives{display:flex;align-items:center;gap:4px;margin-right:2px}
+.sw-lives span{font-family:'Orbitron',sans-serif;font-size:13px;font-weight:700;color:#fff}
+.sw-lives i{width:14px;height:16px;background:var(--team);filter:drop-shadow(0 0 4px var(--team));
+  clip-path:polygon(50% 0,62% 45%,100% 70%,100% 85%,60% 78%,50% 100%,40% 78%,0 85%,0 70%,38% 45%)}
+.sw-btn{width:38px;height:38px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(8,18,32,.55);color:#e6f3ff;
+  font-size:15px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.sw-bottom{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;align-items:flex-end;justify-content:space-between;
+  pointer-events:none;padding:0 16px max(26px,calc(env(safe-area-inset-bottom) + 18px))}
+.sw-act{pointer-events:auto;position:relative;width:68px;height:68px;border-radius:50%;border:none;color:#fff;touch-action:none;
+  background:radial-gradient(circle at 50% 38%,rgba(40,72,115,.8),rgba(6,14,26,.88));
+  box-shadow:0 0 0 2px rgba(255,255,255,.15),0 6px 18px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}
+.sw-act .ic{font-size:26px;line-height:1;position:relative}
+.sw-act small{position:absolute;bottom:-19px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10.5px;color:#9fc4dd}
+.sw-act kbd{font-family:inherit;font-size:9.5px;padding:0 4px;border-radius:4px;background:rgba(255,255,255,.14);margin-left:3px}
+.sw-act .ring{position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(#b48cff var(--f,0%),rgba(255,255,255,.08) 0);
+  -webkit-mask:radial-gradient(circle,transparent 61%,#000 63%);mask:radial-gradient(circle,transparent 61%,#000 63%)}
+.sw-act.force.ready{animation:swReady 1s ease-in-out infinite}
+@keyframes swReady{50%{box-shadow:0 0 0 2px #d7b8ff,0 0 28px #a46cff}}
+.sw-act.torp b{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#ff5d5d;
+  font-family:'Orbitron',sans-serif;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 8px #ff5d5d}
+.sw-act.torp.empty{opacity:.45}
+.sw-act:active{transform:scale(.93)}
+.sw-tip{position:absolute;left:50%;bottom:calc(158px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;
+  width:max-content;max-width:min(86vw,520px);text-align:center;font-size:13px;line-height:1.6;color:#e6f4ff;padding:6px 14px;border-radius:14px;
+  background:rgba(4,14,28,.62);border:1px solid rgba(120,200,255,.25);opacity:0;transition:opacity .5s;pointer-events:none;text-shadow:0 1px 3px #000}
+.sw-tip.on{opacity:1}
+#space.crawl .sw-tip{display:none}
+.sw-msg{position:absolute;left:0;right:0;top:33%;z-index:5;text-align:center;pointer-events:none;opacity:0;padding:0 14px}
+.sw-msg.show{animation:swMsg 2.9s ease forwards}
+@keyframes swMsg{0%{opacity:0;transform:scale(1.25)}10%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:scale(.97)}}
+.sw-msg .big{font-family:'Orbitron','Mitr',sans-serif;font-weight:900;font-size:clamp(30px,8vw,60px);letter-spacing:4px;color:#fff;
+  text-shadow:0 0 14px var(--team),0 0 40px var(--team)}
+.sw-msg .sub{margin-top:6px;font-size:clamp(14px,3.8vw,19px);color:#d8ecf7;text-shadow:0 1px 4px #000}
+.sw-msg .warn{color:#ff5050;text-shadow:0 0 14px #f00,0 0 40px #ff2020;animation:swBlink .35s steps(2) 5}
+.sw-msg .clear{color:#ffe36b;text-shadow:0 0 16px #ffb300,0 0 40px #ff8a00}
+.sw-msg .force{color:#e4f3ff;text-shadow:0 0 16px #6fc3ff,0 0 44px #3b8cff}
+@keyframes swBlink{50%{opacity:.25}}
+.sw-skip{position:absolute;right:12px;top:calc(max(10px,env(safe-area-inset-top)) + 50px);z-index:9;display:none;
+  border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.5);color:#fff;border-radius:20px;padding:6px 14px;font-size:13px}
+
+/* ---------- opening crawl ---------- */
+.sw-crawl{position:absolute;inset:0;z-index:7;display:none;overflow:hidden}
+.sw-crawl.on{display:block}
+.sw-intro{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 12%;text-align:center;
+  color:#4bd5ee;font-size:clamp(18px,4.6vw,30px);line-height:1.55;opacity:0;animation:swIntro 5.2s ease forwards}
+@keyframes swIntro{0%{opacity:0}18%,72%{opacity:1}100%{opacity:0}}
+.sw-logo{position:absolute;left:50%;top:50%;opacity:0;font-family:'Orbitron',sans-serif;font-weight:900;text-align:center;line-height:.95;
+  font-size:clamp(44px,13vw,128px);letter-spacing:.06em;color:#000;-webkit-text-stroke:3px #ffe81f;white-space:nowrap;
+  transform:translate(-50%,-50%) scale(2.4);animation:swLogo 8s cubic-bezier(.25,.6,.6,1) 5.4s forwards}
+@keyframes swLogo{0%{opacity:1;transform:translate(-50%,-50%) scale(2.4)}88%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(.04)}}
+.sw-stagec{position:absolute;inset:0;perspective:340px;perspective-origin:50% 25%;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 40%);mask-image:linear-gradient(to bottom,transparent 0%,#000 40%)}
+.sw-crawltext{position:absolute;left:0;right:0;top:100%;margin:0 auto;width:min(86vw,600px);color:#ffd84a;font-weight:600;
+  font-size:clamp(19px,4.7vw,32px);line-height:1.55;text-align:center;transform-origin:50% 100%;transform:rotateX(26deg);
+  animation:swCrawl 34s linear 6.6s forwards}
+.sw-crawltext .ep{text-align:center;margin:0}
+.sw-crawltext h3{text-align:center;font-size:1.5em;margin:0 0 .8em;letter-spacing:.04em}
+.sw-crawltext p{margin:0 0 1em}
+@keyframes swCrawl{from{transform:rotateX(26deg) translateY(0)}to{transform:rotateX(26deg) translateY(-340%)}}
+
+/* ---------- dialogue ---------- */
+.sw-talk{position:absolute;left:50%;bottom:calc(118px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:8;
+  width:min(94vw,640px);display:none;gap:12px;align-items:center;padding:12px 14px 22px 12px;border-radius:16px;cursor:pointer;
+  background:linear-gradient(180deg,rgba(8,26,48,.9),rgba(3,10,22,.94));border:1px solid rgba(110,200,255,.4);
+  box-shadow:0 0 26px rgba(70,170,255,.25),0 10px 30px rgba(0,0,0,.5)}
+.sw-talk.on{display:flex;animation:swTalkIn .3s ease}
+@keyframes swTalkIn{from{opacity:0;transform:translateX(-50%) translateY(14px)}}
+.sw-talk.red{border-color:rgba(255,90,90,.5);box-shadow:0 0 26px rgba(255,50,50,.25),0 10px 30px rgba(0,0,0,.5)}
+.sw-talk.spirit{border-color:rgba(200,240,255,.55);box-shadow:0 0 34px rgba(190,240,255,.35),0 10px 30px rgba(0,0,0,.5)}
+.sw-talk canvas{width:84px;height:84px;border-radius:12px;flex-shrink:0;border:1px solid rgba(255,255,255,.12)}
+.sw-talk .txt{flex:1;min-width:0}
+.sw-talk .who{font-size:13px;font-weight:600;color:#7fd3ff;margin-bottom:3px}
+.sw-talk.red .who{color:#ff8a8a}
+.sw-talk.spirit .who{color:#dff6ff}
+.sw-talk .line{font-size:clamp(14.5px,3.9vw,17px);line-height:1.55;color:#eaf6ff;min-height:3.1em}
+.sw-talk .tap{position:absolute;right:12px;bottom:5px;font-size:10.5px;color:#8fb3c9;animation:swBlink 1.2s infinite}
+
+/* ---------- medal ceremony ---------- */
+.sw-medal{position:absolute;inset:0;z-index:9;display:none;align-items:center;justify-content:center;
+  background:radial-gradient(circle,rgba(20,44,80,.55),rgba(0,0,0,.88))}
+.sw-medal.on{display:flex}
+.sw-medal .mb{text-align:center;padding:24px;max-width:92vw;animation:popin .6s cubic-bezier(.2,1.4,.4,1)}
+.sw-medal .rib{width:72px;height:56px;margin:0 auto -16px;background:linear-gradient(90deg,var(--team) 0 33%,#fff 33% 66%,var(--team) 66%);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}
+.sw-medal .md{width:118px;height:118px;margin:0 auto 8px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:56px;color:#7a5408;background:radial-gradient(circle at 35% 30%,#fff6c8,#f2c94c 40%,#a87a14 76%);
+  box-shadow:0 0 44px rgba(255,210,90,.6),inset 0 -6px 12px rgba(0,0,0,.3);animation:swSpin 5s linear infinite}
+@keyframes swSpin{to{transform:rotateY(360deg)}}
+.sw-medal h2{font-size:22px;color:#ffe08a;margin:12px 0 6px}
+.sw-medal p{color:#d8ecf7;margin:4px 0;line-height:1.6}
+.sw-medal .sc{font-family:'Orbitron',sans-serif;font-size:40px;font-weight:700;color:#fff;margin-top:8px;text-shadow:0 0 20px var(--team)}
+.sw-medal button{margin-top:16px;border:none;border-radius:14px;padding:12px 26px;font:inherit;font-size:17px;font-weight:600;
+  color:#2a1c05;background:linear-gradient(180deg,#ffe7a3,#d9a640);box-shadow:0 6px 0 rgba(0,0,0,.35)}
+
+/* ---------- pause ---------- */
+.sw-pause{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(0,4,10,.72);
+  backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.sw-pause.on{display:flex}
+.sw-pause .box{width:min(90vw,340px);padding:22px;border-radius:20px;background:rgba(10,24,44,.94);border:1px solid rgba(120,200,255,.3);text-align:center}
+.sw-pause h2{font-family:'Orbitron','Mitr',sans-serif;color:#fff;margin-bottom:12px;font-size:20px}
+.sw-pause button{display:block;width:100%;margin:8px 0;padding:12px;border:none;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font:inherit;font-size:16px}
+.sw-pause button:first-of-type{background:var(--team);color:#111;font-weight:600}
+.sw-pause .help{font-size:12px;color:#9fc4dd;line-height:1.75;margin:12px 0 0}
+
+/* ---------- landscape phones (#space.land: the engine draws the world turned sideways) ---------- */
+#space.land .sw-hud{align-items:center;gap:8px;
+  padding:max(6px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left))}
+#space.land .sw-score{min-width:0;white-space:nowrap}
+#space.land .sw-score small{display:inline;margin:0 6px 0 0;vertical-align:3px}
+#space.land .sw-score b{font-size:20px}
+#space.land .sw-center{padding-top:0}
+#space.land .sw-stage small{display:inline;margin:0 0 0 6px}
+#space.land.boss .sw-center{visibility:hidden}
+#space.land .sw-btn{width:34px;height:34px;border-radius:10px;font-size:14px}
+#space.land .sw-bosswrap{left:50%;right:auto;width:min(40vw,340px);transform:translateX(-50%);
+  top:calc(max(6px,env(safe-area-inset-top)) + 5px)}
+#space.land .sw-bossbar{width:100%}
+#space.land .sw-bossname{font-size:11px;margin-top:2px}
+#space.land .sw-bottom{left:auto;right:0;flex-direction:column;align-items:center;justify-content:flex-end;gap:30px;
+  padding:0 max(14px,calc(env(safe-area-inset-right) + 6px)) max(26px,calc(env(safe-area-inset-bottom) + 20px)) 0}
+#space.land .sw-act{width:58px;height:58px}
+#space.land .sw-act .ic{font-size:22px}
+#space.land .sw-act small{bottom:-17px;font-size:10px}
+#space.land .sw-tip{bottom:calc(12px + env(safe-area-inset-bottom));max-width:min(62vw,520px);font-size:12.5px;padding:5px 12px}
+#space.land .sw-skip{top:calc(max(6px,env(safe-area-inset-top)) + 46px);right:max(12px,calc(env(safe-area-inset-right) + 6px))}
+#space.land .sw-msg{top:22%}
+#space.land .sw-msg .big{font-size:clamp(28px,12vh,54px)}
+#space.land .sw-msg .sub{font-size:clamp(13px,4.6vh,18px)}
+#space.land .sw-intro{font-size:clamp(16px,6.5vh,26px);padding:0 16%}
+#space.land .sw-logo{font-size:clamp(40px,23vh,110px)}
+#space.land .sw-crawltext{width:min(72vw,640px);font-size:clamp(16px,6.5vh,26px)}
+#space.land .sw-talk{bottom:calc(10px + env(safe-area-inset-bottom));width:min(70vw,620px);gap:10px;padding:9px 12px 18px 10px}
+#space.land .sw-talk canvas{width:62px;height:62px}
+#space.land .sw-talk .who{font-size:12px;margin-bottom:2px}
+#space.land .sw-talk .line{font-size:clamp(13.5px,4.3vh,16px);line-height:1.5;min-height:3em}
+#space.land .sw-medal,#space.land .sw-pause{align-items:flex-start;overflow-y:auto}
+#space.land .sw-medal .mb{margin:auto;padding:12px 16px}
+#space.land .sw-medal .rib{width:54px;height:40px;margin-bottom:-12px}
+#space.land .sw-medal .md{width:76px;height:76px;font-size:36px;margin-bottom:4px}
+#space.land .sw-medal h2{font-size:18px;margin:6px 0 2px}
+#space.land .sw-medal p{margin:2px 0;font-size:14px;line-height:1.45}
+#space.land .sw-medal .sc{font-size:28px;margin-top:4px}
+#space.land .sw-medal button{margin-top:10px;padding:9px 22px;font-size:15px}
+#space.land .sw-pause .box{margin:auto;width:min(80vw,440px);padding:14px 18px}
+#space.land .sw-pause h2{margin-bottom:6px;font-size:18px}
+#space.land .sw-pause button{margin:6px 0;padding:9px}
+#space.land .sw-pause .help{margin-top:8px;font-size:11.5px;line-height:1.6}
+
+/* ---------- hub picker art ---------- */
+.gp-art.sp-art{align-items:center;gap:8px;background:
+  radial-gradient(1px 1px at 20% 30%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 70% 60%,#fff 50%,transparent 51%),
+  radial-gradient(1.5px 1.5px at 40% 80%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 85% 20%,#fff 50%,transparent 51%),
+  radial-gradient(1px 1px at 10% 70%,#fff 50%,transparent 51%),linear-gradient(180deg,#050a1a,#16224e)}
+.sp-art img{height:50px;filter:drop-shadow(0 0 6px rgba(120,180,255,.5))}
+.sp-art img.tie{height:24px;align-self:flex-start;margin-top:8px;filter:none}
