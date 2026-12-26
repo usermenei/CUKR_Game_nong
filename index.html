@@ -207,6 +207,18 @@
   .net{display:inline-block;vertical-align:middle;margin-left:6px;padding:2px 9px;border-radius:10px;font-size:11px;font-weight:400;
     letter-spacing:0;white-space:nowrap;color:var(--muted);background:rgba(255,255,255,.1)}
   .net.on{color:#8dffbf;background:rgba(63,207,120,.18)}
+  /* event closing time */
+  .closebar{margin:10px auto 0;width:max-content;max-width:100%;padding:7px 16px;border-radius:14px;text-align:center;font-size:14px;
+    background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.18);color:#e6f2f8}
+  .closebar b{font-variant-numeric:tabular-nums;color:#fff}
+  .closebar.soon{border-color:#ff6b6b;background:rgba(120,10,10,.45);animation:closePulse 1s ease-in-out infinite}
+  .closebar.done{border-color:var(--gold);background:rgba(232,194,122,.16);font-size:15px}
+  @keyframes closePulse{50%{box-shadow:0 0 18px rgba(255,80,80,.65)}}
+  .closepill{position:fixed;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;display:none;
+    padding:4px 12px;border-radius:12px;background:rgba(170,20,20,.88);color:#fff;font-size:13px;pointer-events:none;font-variant-numeric:tabular-nums}
+  .closepill.on{display:block}
+  body.closed .setup,body.closed .parade{display:none}
+  body.closed .grid{grid-template-columns:1fr;max-width:760px;margin:14px auto 0}
   @media(max-width:420px){.tab{font-size:13px;padding:9px 2px}}
   .mini-back,.mini-face{width:34px;height:46px;border-radius:6px;border:2px solid #e8c27a;display:flex;align-items:center;justify-content:center}
   .mini-back{background:repeating-linear-gradient(45deg,#16335c 0 5px,#1f4478 5px 10px)}
@@ -331,11 +343,12 @@
     <div class="title">
       <h1>✨ Magic Arcade ✨</h1>
       <p>เลือกทีม เลือกเกม แล้วมาแข่งเก็บคะแนนให้ทีมกัน!</p>
+      <div class="closebar" id="closeBar"></div>
     </div>
     <div class="parade" id="parade"></div>
 
     <div class="grid">
-      <div class="card">
+      <div class="card setup">
         <h2>① ใส่ชื่อ แล้วเลือกทีมของคุณ</h2>
         <label class="lbl" for="name">ชื่อผู้เล่น</label>
         <input id="name" maxlength="16" placeholder="พิมพ์ชื่อของคุณ…" autocomplete="off">
@@ -407,6 +420,7 @@
             <li><b>คลื่นพลัง ✦:</b> ยิงศัตรูตกเพื่อสะสมพลัง เต็มแล้วปล่อยคลื่นลบกระสุนทั้งจอ (คีย์ F)</li>
             <li><b>ไอเทม:</b> R ยิงรัว · S กระจาย · ◎ โล่ · ◆ ตอร์ปิโด · ✦ พลัง · ♥ ชีวิต</li>
             <li><b>คอมโบ:</b> ยิงตกต่อเนื่องโดยไม่โดนยิง ตัวคูณสูงสุด ×3 — ผ่านให้ครบ 6 ภารกิจเพื่อกอบกู้กาแล็กซี!</li>
+            <li><b>🌠 ข่าวลือ:</b> นักบินบางคนเล่าว่าเคยเห็น “ภารกิจที่ 11” ที่ไม่มีอยู่ในแผนที่... ลองสังเกตสิ่งที่ส่องประกายสีทองดูสิ</li>
           </ol>
           <div class="hint">🎧 เปิดเสียงด้วยนะ — มีดนตรีและเอฟเฟกต์ประกอบ · บนมือถือเกมจะเปิดเต็มจอ เล่นได้ทั้งแนวตั้งและแนวนอน</div>
         </div>
@@ -499,6 +513,7 @@
 
 <!-- ================= STAR REBELS (built by space/engine.js) ================= -->
 <section id="space" class="screen"></section>
+<div class="closepill" id="closePill"></div>
 
 <!-- ================= GAME OVER ================= -->
 <div class="modal" id="over">
@@ -597,6 +612,7 @@ const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&q
    Without it (opened as a file, GitHub Pages, database not connected yet, offline) the boards show this device's
    scores. Every score is also kept on the device, and scores that could not be sent wait in a queue. */
 const NET={on:false,data:null,me:null,want:null,busy:false};
+let CLOSE_AT=Date.parse('2026-12-27T00:00:00+07:00'), closed=false;   // event closes at midnight Thai time (the server's value wins)
 const PEND='villainMerge.pending.v1';
 const pending=()=>{try{return JSON.parse(localStorage.getItem(PEND))||[]}catch{return[]}};
 const setPending=a=>{try{localStorage.setItem(PEND,JSON.stringify(a.slice(-30)))}catch{}};
@@ -609,6 +625,7 @@ async function netCall(opt){
 function netApply(j){
   if(!j||!j.ok||!j.top||!j.teams) return false;
   if(NET.data&&j.t<NET.data.t) return true;            // an older cached copy than the one shown: keep ours
+  if(typeof j.closeAt==='number'&&j.closeAt>0) CLOSE_AT=j.closeAt;
   NET.on=true; NET.data=j; renderBoards(); return true;
 }
 async function netLoad(){ if(netApply(await netCall())) netFlush(); }
@@ -618,8 +635,8 @@ async function netFlush(){                              // send queued scores, o
     let q=pending();
     while(q.length){
       const e=q[0], j=await netCall({method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:e.name,team:e.team,game:e.game,score:e.score})});
-      if(!j||(!j.ok&&j.error!=='bad-input')) break;    // offline, busy or no database yet: try again later
+        body:JSON.stringify({name:e.name,team:e.team,game:e.game,score:e.score,egg:e.egg?1:0})});
+      if(!j||(!j.ok&&j.error!=='bad-input'&&j.error!=='closed')) break;   // offline, busy or no database yet: try again later
       q=pending().filter(x=>x.id!==e.id); setPending(q);
       if(j.ok&&netApply(j)&&NET.want===e.id){ NET.me=j.me||null; const el=$('oRank'); if(el&&el.dataset.id===e.id) el.innerHTML=rankHTML(e.game,e.score); }
     }
@@ -631,7 +648,7 @@ function teamStats(){
   return Object.keys(TEAMS).map(t=>[t,Object.assign({},blank,src[t])]).sort((a,b)=>b[1].total-a[1].total);
 }
 const isMe=e=>!!player.name&&e.name.toLowerCase()===player.name.toLowerCase()&&e.team===player.team;
-function submitScore(game,score){
+function submitScore(game,score,egg){
   addScore(player.name,player.team,score,game);
   if(NET.on){                                           // show it right away; the server's answer replaces this
     const d=NET.data, list=d.top[game]||(d.top[game]=[]), cur=list.find(isMe);
@@ -639,7 +656,7 @@ function submitScore(game,score){
     list.sort((a,b)=>b.score-a.score); if(list.length>10) list.length=10;
     const t=d.teams[player.team]; if(t){ t.total+=score; t.games++; t.best=Math.max(t.best,score); t[game]=(t[game]||0)+score; }
   }
-  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name:player.name,team:player.team,game,score};
+  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name:player.name,team:player.team,game,score,egg:egg?1:0};
   setPending(pending().concat(e)); NET.want=e.id; NET.me=null; netFlush();
   return e.id;
 }
@@ -649,6 +666,15 @@ function rankHTML(game,score){
   const me=NET.me&&NET.me.game===game?NET.me:null, best=Math.max(myBest(player.name,player.team,game),me?me.best:0);
   return (me&&me.rank!=null?`อันดับที่ ${(me.rank+1).toLocaleString()} จาก ${me.of.toLocaleString()} คน · `:'')+`สถิติสูงสุดของคุณ: ${best.toLocaleString()}`;
 }
+/* Star Rebels secret mission: its million is paid once per player (name + team); the server checks too */
+const EGGK='villainMerge.egg.v1', eggKey=()=>player.team+'|'+player.name.toLowerCase();
+const eggList=()=>{try{return JSON.parse(localStorage.getItem(EGGK))||[]}catch{return[]}};
+const eggClaimed=()=>eggList().includes(eggKey());
+const GOLDK='villainMerge.gold.v1';   // golden comets collected so far, per player
+const goldAll=()=>{try{return JSON.parse(localStorage.getItem(GOLDK))||{}}catch{return{}}};
+const goldGet=()=>goldAll()[eggKey()]|0;
+function goldSet(n){ const a=goldAll(); a[eggKey()]=n; try{localStorage.setItem(GOLDK,JSON.stringify(a))}catch{} }
+function markEgg(){ const a=eggList(); if(!a.includes(eggKey())){ a.push(eggKey()); try{localStorage.setItem(EGGK,JSON.stringify(a))}catch{} } }
 const rankLine=(game,score,id)=>`<span id="oRank" data-id="${id}">${rankHTML(game,score)}</span>`;
 
 /* ================= START SCREEN ================= */
@@ -732,7 +758,8 @@ function topTable(game){
 function renderBoards(){
   $('tab-merge').innerHTML=topTable('merge');
   $('tab-memory').innerHTML=topTable('memory');
-  $('tab-space').innerHTML=topTable('space');
+  $('tab-space').innerHTML=topTable('space')+`<div class="hint">🌠 ${NET.on&&NET.data.eggs?
+    `มีนักบิน ${NET.data.eggs.toLocaleString()} คนค้นพบ “ภารกิจลับ 11” แล้ว!`:'ข่าวลือว่ามี “ภารกิจลับ 11” ซ่อนอยู่ในกาแล็กซี... ยังไม่มีใครพบ'}</div>`;
   const ts=teamStats(), max=Math.max(1,...ts.map(([,s])=>s.total));
   $('tab-teams').innerHTML=ts.map(([t,s],i)=>`<div class="teambar">
       <div class="row"><span>${i===0&&s.total>0?'👑 ':''}<span class="chip c-${t}"></span><b>${TEAMS[t].th}</b></span><b>${s.total.toLocaleString()} แต้ม</b></div>
@@ -757,17 +784,19 @@ function goHome(){ running=false; memStop(); if(window.SW&&SW.stop) SW.stop(); $
 let spaceFrom=0;
 function spaceStart(again,from=0){
   show('space');
-  SW.start({name:player.name,team:player.team,color:TEAMS[player.team].c,crawl:!again,from,onEnd:spaceEnd});
+  SW.start({name:player.name,team:player.team,color:TEAMS[player.team].c,crawl:!again,from,eggClaimed:eggClaimed(),gold:goldGet(),onGold:goldSet,onEnd:spaceEnd});
 }
 function spaceEnd(r){
-  if(r.result==='quit'){ if(r.score>0) submitScore('space',r.score); goHome(); return; }
+  if(r.egg) markEgg();
+  if(r.result==='quit'){ if(r.score>0) submitScore('space',r.score,r.egg); goHome(); return; }
   spaceFrom=r.stage-1;
   $('oContRow').style.display=r.result==='lose'&&r.stage>1?'':'none';
-  const sid=submitScore('space',r.score);
+  const sid=submitScore('space',r.score,r.egg);
   $('oTitle').textContent=r.result==='win'?'ชัยชนะของฝ่ายกบฏ! 🎖':'ภารกิจล้มเหลว';
   $('oHero').src=r.img; $('oHero').style.imageRendering='';
   $('oScore').textContent=r.score.toLocaleString();
   $('oMsg').innerHTML=`${esc(player.name)} · ${TEAMS[player.team].th}<br>`+
+    (r.egg?'🌠 ค้นพบภารกิจลับ 11! +1,000,000 แต้ม<br>':'')+
     (r.result==='win'?'ปกป้องกาแล็กซีสำเร็จครบทั้ง 6 ภารกิจ!':`ไปถึงภารกิจที่ ${r.stage}/${r.stages}`)+` · ยิงตก ${r.kills.toLocaleString()} ลำ<br>`+
     rankLine('space',r.score,sid)+
     `<br>+${r.score.toLocaleString()} แต้มให้${TEAMS[player.team].th}!`;
@@ -776,6 +805,7 @@ function spaceEnd(r){
 }
 
 $('play').onclick=()=>{
+  if(closed) return;
   localStorage.setItem(PREF,JSON.stringify(player));
   if(player.game==='memory'){ show('memory'); memStart(); return; }
   if(player.game==='space'){ spaceStart(false); return; }
@@ -786,9 +816,9 @@ $('btnHome').onclick=()=>{ if(confirm('ออกไปหน้าแรก? (�
 $('btnRestart').onclick=()=>{ if(confirm('เริ่มเกมใหม่? (คะแนนเกมนี้จะไม่ถูกบันทึก)')) newGame(); };
 $('mHome').onclick=()=>$('btnHome').onclick();
 $('mRestart').onclick=()=>$('btnRestart').onclick();
-$('oAgain').onclick=()=>{ $('over').classList.remove('show'); $('oContRow').style.display='none';
+$('oAgain').onclick=()=>{ if(closed) return goHome(); $('over').classList.remove('show'); $('oContRow').style.display='none';
   if(player.game==='memory') memStart(); else if(player.game==='space') spaceStart(true); else newGame(); };
-$('oCont').onclick=()=>{ $('over').classList.remove('show'); $('oContRow').style.display='none'; spaceStart(true,spaceFrom); };
+$('oCont').onclick=()=>{ if(closed) return goHome(); $('over').classList.remove('show'); $('oContRow').style.display='none'; spaceStart(true,spaceFrom); };
 $('oHome').onclick=goHome;
 
 /* ================= GAME / PHYSICS ================= */
@@ -1159,6 +1189,37 @@ function memWin(){
 $('memHome').onclick=()=>{ if(!mem.started||mem.done||confirm('ออกไปหน้าแรก? (คะแนนเกมนี้จะไม่ถูกบันทึก)')) goHome(); };
 $('memRestart').onclick=()=>{ if(!mem.started||mem.done||confirm('เริ่มเกมใหม่? (คะแนนเกมนี้จะไม่ถูกบันทึก)')) memStart(); };
 $('memBgBtn').onclick=()=>memSetBg((mem.bgIdx+1)%BGS.length);
+
+/* ================= EVENT CLOSING TIME =================
+   A countdown on the start screen; in the last 5 minutes a pill over the games. At the deadline the game still
+   running ends and its score so far is saved, then the page shows only the final leaderboard. */
+const startTitle=document.querySelector('#start .title p'), startTitleText=startTitle.textContent;
+function closeText(){ try{ return new Date(CLOSE_AT).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); }
+  catch(e){ return new Date(CLOSE_AT).toLocaleString(); } }
+function fmtLeft(ms){ const s=Math.max(0,Math.ceil(ms/1000)), h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=String(s%60).padStart(2,'0');
+  return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`; }
+function tickClock(){
+  const left=CLOSE_AT-Date.now(), bar=$('closeBar'), pill=$('closePill');
+  if(left<=0){ if(!closed) timeUp(); return; }
+  if(closed){ closed=false; document.body.classList.remove('closed'); startTitle.textContent=startTitleText; }   // the closing time was moved later
+  bar.className='closebar'+(left<6e5?' soon':'');
+  bar.innerHTML=`⏳ ปิดรับคะแนนใน <b>${fmtLeft(left)}</b> · ปิด ${closeText()} น. (เวลาไทย)`;
+  const inGame=!$('start').classList.contains('active'), warn=inGame&&left<3e5;
+  pill.classList.toggle('on',warn); if(warn) pill.textContent='⏳ หมดเวลาใน '+fmtLeft(left);
+}
+function timeUp(){
+  closed=true; document.body.classList.add('closed'); $('closePill').classList.remove('on');
+  try{   // the game still running when time runs out: its score so far counts
+    if($('game').classList.contains('active')&&running&&score>0) submitScore('merge',score);
+    else if($('memory').classList.contains('active')&&mem.started&&!mem.done&&mem.score>0){ mem.done=true; submitScore('memory',mem.score); }
+    else if($('space').classList.contains('active')&&window.SW&&SW.current){
+      const c=SW.current(); if(c.run&&c.score>0){ if(c.egg) markEgg(); submitScore('space',c.score,c.egg); } }
+  }catch(e){}
+  startTitle.textContent='🏁 หมดเวลาแล้ว! ขอบคุณทุกคนที่มาร่วมสนุก — นี่คือผลการแข่งขันสุดท้าย';
+  const bar=$('closeBar'); bar.className='closebar done'; bar.textContent=`🏁 ปิดรับคะแนนแล้ว · ${closeText()} น. (เวลาไทย)`;
+  goHome(); setTab('teams');
+}
+tickClock(); setInterval(tickClock,1000);
 </script>
 </body>
 </html>

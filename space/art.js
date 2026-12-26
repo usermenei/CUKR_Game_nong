@@ -147,6 +147,8 @@ A.THEMES=[
     planet:{x:.1,y:.62,r:.12,c1:'#ffb8a6',c2:'#5a1010',atmo:'rgba(255,120,100,.4)'}},
   {seed:21,bg:'#010203',neb:[[.5,.6,.7,'rgba(20,90,60,.2)'],[.2,.2,.35,'rgba(60,60,130,.18)']],
     planet:{x:.88,y:.75,r:.09,c1:'#d8e2ff',c2:'#2b3150',atmo:'rgba(170,190,255,.35)',craters:1}},
+  {seed:11,bg:'#0a0702',neb:[[.5,.35,.6,'rgba(255,190,60,.26)'],[.15,.8,.45,'rgba(255,140,40,.2)'],[.9,.15,.35,'rgba(255,230,140,.22)']],   // secret mission 11
+    planet:{x:.78,y:.82,r:.3,c1:'#fff1c2',c2:'#9a6a12',atmo:'rgba(255,215,120,.5)',bands:1,ring:1}},
 ];
 A.backdrop=function(th,w,h,pr){
   const c=mk(w*pr,h*pr),g=c.getContext('2d'); g.scale(pr,pr);

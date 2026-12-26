@@ -18,6 +18,10 @@ const STAGES=[
   {th:4,name:'เขตแดนเพลิง',title:'เอซแห่งจักรวรรดิ',rows:['iiiiiiii','bffbbffb','ffffffff'],speed:36,fire:1,dive:.8,ace:1},
   {th:5,name:'ด้านมืดของดวงจันทร์',title:'สถานีรบมรณะ',boss:'station'},
 ];
+/* Easter egg: shoot 11 golden comets (progress is kept between games) and a secret mission 11 opens after the
+   current mission. If the pilot falls in it, the route stays open for the next game. */
+const EGG={th:6,name:'เนบิวลาทองคำ',title:'ขุมทรัพย์แห่งพลัง',rows:['iiiiiiii','bibbbbib','iiiiiiii'],speed:34,fire:.9,dive:.7,egg:1};
+const GOLD_N=11, EGG_PTS=1000000, EGG_AGAIN=11111;   // the million is paid once per player; a repeat visit gets a small bonus
 const PTS={f:100,i:150,b:250}, HP={f:1,i:1,b:3};
 const PU={
   rapid:{c:'255,170,60',ic:'R',th:'ยิงรัว!'},
@@ -37,7 +41,8 @@ function reset(){
     stage:0,score:0,chain:0,mult:1,lives:3,kills:0,force:0,forceMode:0,forceFinal:false,torps:3,hitStage:false,
     shots:[],eshots:[],tps:[],enemies:[],parts:[],rings:[],rocks:[],pups:[],texts:[],actors:[],waiters:[],tweens:[],
     boss:null,ace:null,aceDue:false,wing:null,form:null,bar:null,fireT:2,diveT:4,rockT:2,shake:0,flash:0,flashCol:'255,255,255',
-    hyper:0,starV:1,bgA:0,vision:0,drag:null,mouse:null,tipT:0,forceTip:false,inCrawl:false});
+    hyper:0,starV:1,bgA:0,vision:0,drag:null,mouse:null,tipT:0,forceTip:false,inCrawl:false,
+    gold:[],goldN:0,goldT:5,goldHint:false,eggOpen:false,eggDone:false,eggClaim:false,curSt:null});
   G.p={x:G.CX,y:G.yMax,mx:0,inv:0,shield:0,rapid:0,spread:0,cool:0,side:1,alive:false,show:false,bank:0,enter:0};
   hudC={};
 }
@@ -48,7 +53,7 @@ function build(){
   root=document.getElementById('space');
   root.innerHTML=`<canvas id="swCanvas"></canvas>
   <div class="sw-hud">
-    <div class="sw-score"><small>คะแนน</small><b id="swScore">0</b><span class="sw-mult" id="swMult"></span></div>
+    <div class="sw-score"><small>คะแนน</small><b id="swScore">0</b><span class="sw-mult" id="swMult"></span><span class="sw-gold" id="swGold"></span></div>
     <div class="sw-center"><div class="sw-stage" id="swStage"></div></div>
     <div class="sw-right"><div class="sw-lives" id="swLives"></div>
       <button class="sw-btn" id="swMuteBtn" type="button" aria-label="เสียง">🔊</button>
@@ -74,7 +79,7 @@ function build(){
   if(COARSE) root.classList.add('touch');
   const $=id=>document.getElementById(id);
   cv=$('swCanvas'); ctx=cv.getContext('2d');
-  E={score:$('swScore'),mult:$('swMult'),stage:$('swStage'),boss:$('swBoss'),bossFill:$('swBossFill'),bossName:$('swBossName'),
+  E={score:$('swScore'),mult:$('swMult'),gold:$('swGold'),stage:$('swStage'),boss:$('swBoss'),bossFill:$('swBossFill'),bossName:$('swBossName'),
     lives:$('swLives'),mute:$('swMuteBtn'),pauseBtn:$('swPauseBtn'),force:$('swForce'),ring:document.querySelector('#swForce .ring'),
     tip:$('swTip'),torp:$('swTorp'),torpN:$('swTorpN'),msg:$('swMsg'),crawl:$('swCrawl'),talk:$('swTalk'),portrait:$('swPortrait'),
     who:$('swWho'),line:$('swLine'),skip:$('swSkip'),medal:$('swMedal'),pause:$('swPause'),resume:$('swResume'),
@@ -267,6 +272,7 @@ function hud(){
   const b=G.bar;
   hset('bar',b?Math.ceil(b.f*200)/2:-1,v=>{ E.boss.classList.toggle('on',v>=0); root.classList.toggle('boss',v>=0); if(v>=0) E.bossFill.style.width=v+'%'; });
   hset('bname',b?b.n:'',v=>E.bossName.textContent=v);
+  hset('gold',G.eggDone?'':G.eggOpen?'open':G.goldN,v=>E.gold.textContent=v==='open'?'★ ภารกิจลับเปิดแล้ว!':v?'★ '+v+'/'+GOLD_N:'');
 }
 
 /* ---------- player ---------- */
@@ -511,13 +517,47 @@ function damageAce(d){
     St.banner('ยิงตก!','เพื่อไวเปอร์!','clear'); }
 }
 
+/* ---------- golden comets (easter egg) ---------- */
+function updateGold(dt){
+  const S=G.SC;
+  if(G.armed&&G.ctrl&&!G.eggOpen&&!(G.curSt&&G.curSt.egg)){ G.goldT-=dt; if(G.goldT<=0){ G.goldT=rand(7,10); spawnGold(); } }
+  for(const c of G.gold){
+    c.t+=dt; c.x+=c.vx*dt; c.y=c.y0+Math.sin(c.t*2.6)*16*S;
+    if(Math.random()<.8) part({k:1,x:c.x-Math.sign(c.vx)*9*S,y:c.y,vx:-c.vx*.2,vy:rand(-10,10),life:.4,r:7*S,col:'255,205,90'});
+    if((c.vx>0&&c.x>G.BR+40)||(c.vx<0&&c.x<G.BL-40)) c.dead=true;
+  }
+  if(G.gold.some(c=>c.dead)) G.gold=G.gold.filter(c=>!c.dead);
+}
+function spawnGold(){
+  const S=G.SC, side=Math.random()<.5?-1:1;
+  G.gold.push({x:side<0?G.BL-30:G.BR+30,y0:rand(G.H*.3,G.H*.46),y:0,vx:-side*rand(150,185)*Math.max(.8,S),t:0});
+  if(!G.goldHint){ G.goldHint=true; AU.droid(5); tip('BX-7: บี๊บ?! [ดาวหางทองคำ! ตำนานเล่าว่าใครยิงได้ครบ '+GOLD_N+' ดวง จะพบเส้นทางลับ...]',6); }
+}
+function grabGold(c){
+  const S=G.SC; c.dead=true; G.goldN++; AU.gold(); addPts(250); if(opts.onGold) opts.onGold(G.goldN);
+  sparks(c.x,c.y,16,'255,215,100',260,.6); puff(c.x,c.y,'255,235,160',30*S,.3);
+  if(G.goldN<GOLD_N){ text(c.x,c.y,'★ '+G.goldN+'/'+GOLD_N,'255,215,90',1); return; }
+  G.eggOpen=true; for(const o of G.gold) o.dead=true; AU.fanfare();
+  text(c.x,c.y,'★ ครบ '+GOLD_N+' ดวง!','255,215,90',1);
+  St.banner('เส้นทางลับเปิดแล้ว!','ภารกิจลับ 11 รออยู่หลังจบภารกิจนี้','clear');
+}
+function drawGold(){
+  const S=G.SC;
+  for(const c of G.gold){
+    addGlow('255,200,80',c.x,c.y,34*S,.85); addGlow('255,250,220',c.x,c.y,12*S,1);
+    ctx.save(); ctx.translate(c.x,c.y); ctx.rotate(c.t*3); ctx.fillStyle='#ffe9a8'; ctx.beginPath();
+    for(let i=0;i<10;i++){ const r=(i%2?5:12)*S, a=i/10*TAU-Math.PI/2; ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+}
+
 /* ---------- asteroids ---------- */
 function spawnRock(){
   const S=G.SC, big=Math.random()<.55, r=(big?rand(26,34):rand(13,18))*S;
   G.rocks.push({cls:'r',x:rand(G.BL+r,G.BR-r),y:-r-10,vx:rand(-35,35),vy:rand(50,90)*G.SV,r,hp:big?4:1,big,a:rand(0,TAU),va:rand(-1.2,1.2),s:(Math.random()*3)|0});
 }
 function updateRocks(dt){
-  const st=STAGES[G.stage];
+  const st=G.curSt;
   if(st&&st.rocks&&G.armed){ G.rockT-=dt; if(G.rockT<=0){ G.rockT=rand(1.4,2.6); spawnRock(); } }
   for(const r of G.rocks){ r.x+=r.vx*dt; r.y+=r.vy*dt; r.a+=r.va*dt; if(r.y>G.H+r.r+20) r.dead=true; }
 }
@@ -539,6 +579,8 @@ const hit=(x,y,cx,cy,r)=>{ const dx=x-cx,dy=y-cy; return dx*dx+dy*dy<r*r; };
 function collisions(){
   const S=G.SC,p=G.p;
   for(const s of G.shots){
+    if(s.dead) continue;
+    for(const c of G.gold) if(!c.dead&&hit(s.x,s.y,c.x,c.y,16*S)){ s.dead=true; grabGold(c); break; }
     if(s.dead) continue;
     for(const r of G.rocks) if(!r.dead&&hit(s.x,s.y,r.x,r.y,r.r)){ s.dead=true; damageRock(r,s.dmg); break; }
     if(s.dead) continue;
@@ -881,7 +923,7 @@ function render(){
   drawStars();
   const sh=G.shake; if(sh>.3) ctx.translate(rand(-sh,sh),rand(-sh,sh));
   const B=G.boss; if(B){ if(B.type==='destroyer') drawDestroyer(B); else drawStation(B,G.SC); }
-  drawPUs(); drawEnemies();
+  drawPUs(); drawGold(); drawEnemies();
   for(const a of G.actors) a.draw();
   drawPlayer(); drawShots(); drawParts();
   baseT();
@@ -901,7 +943,7 @@ function update(dt,rdt){
   G.bar=null;
   updateStars(dt); updatePlayer(dt,rdt); updateWing(dt); updateEnemies(dt); updateAce(dt);
   if(G.boss) (G.boss.type==='destroyer'?updateDestroyer:updateStation)(G.boss,dt);
-  updateRocks(dt); updateShots(dt); updateEShots(dt); updateTorps(dt); updatePUs(dt);
+  updateRocks(dt); updateGold(dt); updateShots(dt); updateEShots(dt); updateTorps(dt); updatePUs(dt);
   for(const a of G.actors) a.update(dt); if(G.actors.some(a=>a.dead)) G.actors=G.actors.filter(a=>!a.dead);
   collisions(); updateParts(dt); sweep();
   G.shake*=Math.pow(.86,rdt*60); if(G.shake<.3) G.shake=0;
@@ -940,7 +982,7 @@ async function hyperJump(th){
   await wait(.5); AU.hyper();
   tween(G,'hyper',1,1.2); tween(G,'bgA',0,1); tween(G,'starV',4,1.2);
   await wait(1.35);
-  G.flash=1; G.flashCol='225,238,255'; setTheme(th); G.rocks.length=0; G.pups.length=0;
+  G.flash=1; G.flashCol='225,238,255'; setTheme(th); G.rocks.length=0; G.pups.length=0; G.gold.length=0;
   tween(G,'bgA',1,1.2); tween(G,'hyper',0,1.1,easeOut); tween(G,'starV',1,1.6,easeOut);
   await wait(1.1); G.ctrl=true;
 }
@@ -964,7 +1006,7 @@ function aceStrike(skipped){
 
 /* ---------- mission flow ---------- */
 async function playStage(st){
-  G.armed=true; G.ctrl=true; G.fireT=1.6; G.diveT=3.5; G.rockT=.8;
+  G.armed=true; G.ctrl=true; G.fireT=1.6; G.diveT=3.5; G.rockT=.8; G.curSt=st;
   if(st.boss){
     AU.music('boss'); AU.alarm();
     St.banner('WARNING',st.boss==='destroyer'?'ตรวจพบเรือพิฆาตดวงดาว!':'ตรวจพบพลังงานมหาศาล!','warn');
@@ -976,7 +1018,22 @@ async function playStage(st){
     if(st.ace){ G.aceDue=true; later(7,()=>{ if(G.aceDue&&G.armed&&!G.dead) spawnAce(); }); }
     await until(()=>G.dead||(!G.enemies.length&&!G.ace&&!G.aceDue));
   }
-  G.armed=false; G.form=null;
+  G.armed=false; G.form=null; G.curSt=null;
+}
+async function secretMission(ok){
+  G.eggDone=true; const again=!!opts.eggClaimed;
+  E.stage.innerHTML='ภารกิจลับ 11<small>'+EGG.name+'</small>';
+  await hyperJump(EGG.th); if(!ok()) return;
+  AU.droid(8); await St.talk('egg',vars()); if(!ok()) return;
+  St.banner('ภารกิจลับ 11',EGG.title+' · '+EGG.name,'clear');
+  await playStage(EGG); if(!ok()) return;
+  const bonus=again?EGG_AGAIN:EGG_PTS; G.score+=bonus; G.eggClaim=!again;
+  AU.fanfare(); G.eshots.length=0; G.flash=.6; G.flashCol='255,225,140';
+  text(G.p.x,G.p.y-60*G.SC,'+'+bonus.toLocaleString(),'255,215,90',1);
+  St.banner(again?'กลับมาเยือนอีกครั้ง':'ค้นพบขุมทรัพย์!','+'+bonus.toLocaleString()+' แต้ม','clear');
+  await wait(3); if(!ok()) return;
+  G.goldN=0; if(opts.onGold) opts.onGold(0);   // the route is used up; a new hunt can start
+  await St.talk(again?'eggagain':'eggpost',vars());
 }
 async function runGame(sid,withCrawl,from){
   const ok=()=>sid===G.sid&&!G.over&&!G.dead;
@@ -990,6 +1047,7 @@ async function runGame(sid,withCrawl,from){
     await St.talk('s'+(i+1)+'pre',vars()); if(!ok()) return;
     St.banner('ภารกิจ '+(i+1),st.title+' · '+st.name);
     if(i===0) tip(COARSE?'ลากนิ้วที่ไหนก็ได้เพื่อบังคับยาน · ยานยิงอัตโนมัติ':'ใช้เมาส์หรือปุ่มลูกศรบังคับยาน · ยานยิงอัตโนมัติ',6);
+    if(i===from&&G.eggOpen) later(7,()=>{ if(G.armed&&!G.eggDone) tip('BX-7: วี้ด! [เส้นทางลับยังเปิดอยู่! ผ่านภารกิจนี้แล้วไปภารกิจลับ 11 กัน]',5); });
     if(i===3) later(9,()=>{ if(G.stage===3&&G.armed) tip(COARSE?'แตะปุ่ม ◆ ยิงตอร์ปิโดนำวิถีใส่จุดอ่อน!':'กด Space ยิงตอร์ปิโดนำวิถีใส่จุดอ่อน!',4.5); });
     await playStage(st); if(!ok()) return;
     const bonus=(i+1)*1000+(G.hitStage?0:2000);
@@ -999,6 +1057,7 @@ async function runGame(sid,withCrawl,from){
     await wait(2.8); if(!ok()) return;
     AU.music('calm');
     await St.talk('s'+(i+1)+'post',vars()); if(!ok()) return;
+    if(G.eggOpen&&!G.eggDone){ await secretMission(ok); if(!ok()) return; }
   }
   G.ctrl=false; AU.launch(); tween(G,'starV',6,2);
   tween(G.p,'y',-140,2.2,t=>t*t); await wait(2.4); if(!ok()) return;
@@ -1007,7 +1066,7 @@ async function runGame(sid,withCrawl,from){
 }
 function finish(result){
   if(G.over) return; G.over=true; G.armed=false; G.dead=true; AU.music('off'); St.abort();
-  const data={score:G.score,result,stage:Math.min(STAGES.length,G.stage+1),stages:STAGES.length,kills:G.kills,img:SW.shipImage(opts.color)};
+  const data={score:G.score,result,stage:Math.min(STAGES.length,G.stage+1),stages:STAGES.length,kills:G.kills,egg:G.eggClaim,img:SW.shipImage(opts.color)};
   if(result==='quit'){ opts.onEnd&&opts.onEnd(data); return; }
   setTimeout(()=>{ if(G.over&&G.run&&opts.onEnd) opts.onEnd(data); },450);
 }
@@ -1026,6 +1085,7 @@ SW.start=function(o){
   opts=Object.assign({name:'นักบิน',team:'blue',color:'#4b8dff'},o||{});
   AU.init(); G.run=false; G.sid++; St.hideAll();
   reset(); resize(); G.p.x=G.CX; initSprites(opts.color);
+  G.goldN=clamp(opts.gold|0,0,GOLD_N); G.eggOpen=G.goldN>=GOLD_N;
   G.run=true; E.pause.classList.remove('on'); E.mute.textContent=AU.muted()?'🔇':'🔊';
   E.tip.classList.remove('on'); E.stage.innerHTML=''; root.classList.remove('crawl');
   document.body.classList.add('sw-on'); goFull(); AU.music('off');
@@ -1038,6 +1098,7 @@ SW.stop=function(){
   cancelAnimationFrame(raf); raf=0; E.pause.classList.remove('on'); root.classList.remove('crawl');
   document.body.classList.remove('sw-on'); exitFull();
 };
+SW.current=()=>({run:!!(G.run&&!G.over),score:G.score|0,egg:!!G.eggClaim});   // used when the event closes mid-game
 SW.shipImage=c=>SW.art.player(c||opts.color||'#4b8dff').c.toDataURL();
 let tieURL=null;
 SW.preview=c=>({ship:SW.shipImage(c),tie:tieURL||(tieURL=SW.art.enemies().f.c.toDataURL())});

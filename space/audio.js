@@ -64,6 +64,7 @@ A.beam=()=>{ noise(1.5,.6,7000,250,.7); tone('sawtooth',95,40,1.5,.3); };
 A.droid=(n=6)=>{ if(!ac) return; for(let i=0;i<n;i++){ const f=900+Math.random()*2000;
   tone(Math.random()<.5?'sine':'square',f,f*(.6+Math.random()*.9),.05+Math.random()*.07,.055,i*.085); } };
 A.tick=()=>tone('square',1900,1900,.012,.014);
+A.gold=()=>[0,.06,.12,.2].forEach((d,i)=>tone('sine',1320*Math.pow(1.26,i),0,.24,.11,d));   // golden comet
 
 /* ---------- music: original procedural score ---------- */
 function note(type,midi,t,dur,vol,cut){

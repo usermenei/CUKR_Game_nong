@@ -12,13 +12,20 @@
          cukr:names           hash, member -> name as last typed
          cukr:teams           hash, "<team>:total|games|merge|memory|space" -> sums over every game played
          cukr:teambest        sorted set, team -> best single score
-         cukr:players:<team>  set of lowercased names */
+         cukr:players:<team>  set of lowercased names
+         cukr:egg             set of members who were paid the Star Rebels secret-mission million
+
+   The event closes at EVENT_CLOSE_AT (an ISO time; default midnight Thai time, 27 Dec 2026): after it,
+   plus a short grace for games that ended right at the deadline, new scores are refused. */
 'use strict';
 
 const GAMES = { merge: 2000000, memory: 50000, space: 2000000 };   // game -> highest believable score
 const TEAMS = ['yellow', 'green', 'red', 'blue'];
 const K = 'cukr:';                                                  // key prefix
 const PER_MIN = 60;                                                 // score posts allowed per IP per minute
+const CLOSE_AT = Date.parse(process.env.EVENT_CLOSE_AT || '2026-12-27T00:00:00+07:00');
+const GRACE = 120000;                                               // ms after closing that in-flight scores still count
+const EGG_PTS = 1000000;                                            // the secret mission bonus, paid once per player
 
 function env(...suffixes) {
   for (const s of suffixes) for (const k of Object.keys(process.env)) if (k.endsWith(s) && process.env[k]) return process.env[k];
@@ -43,6 +50,7 @@ async function boards(me) {
   const cmds = games.map(g => ['ZREVRANGE', K + 'top:' + g, 0, 9, 'WITHSCORES']);
   cmds.push(['HGETALL', K + 'teams'], ['ZRANGE', K + 'teambest', 0, -1, 'WITHSCORES']);
   for (const t of TEAMS) cmds.push(['SCARD', K + 'players:' + t]);
+  cmds.push(['SCARD', K + 'egg']);
   if (me) cmds.push(['ZREVRANK', K + 'top:' + me.game, me.member], ['ZSCORE', K + 'top:' + me.game, me.member], ['ZCARD', K + 'top:' + me.game]);
   const res = await redis(cmds);
 
@@ -65,9 +73,9 @@ async function boards(me) {
       players: Number(res[games.length + 2 + i]) || 0 };
   });
 
-  const out = { ok: true, t: Date.now(), top, teams };
+  const out = { ok: true, t: Date.now(), closeAt: CLOSE_AT, eggs: Number(res[games.length + 2 + TEAMS.length]) || 0, top, teams };
   if (me) {
-    const b = games.length + 2 + TEAMS.length, rank = res[b];
+    const b = games.length + 3 + TEAMS.length, rank = res[b];
     out.me = { game: me.game, rank: rank == null ? null : Number(rank), best: Math.round(Number(res[b + 1]) || 0), of: Number(res[b + 2]) || 0 };
   }
   return out;
@@ -84,9 +92,11 @@ module.exports = async (req, res) => {
     }
     if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return res.status(405).json({ ok: false, error: 'method' }); }
 
+    if (Date.now() > CLOSE_AT + GRACE) return res.status(403).json({ ok: false, error: 'closed' });
     let b = {};
     try { b = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {}); } catch (_) { b = {}; }
-    const game = String(b.game || ''), team = String(b.team || ''), score = Math.floor(Number(b.score));
+    const game = String(b.game || ''), team = String(b.team || '');
+    let score = Math.floor(Number(b.score));
     const name = Array.from(String(b.name || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()).slice(0, 16).join('').trim();
     if (!Object.prototype.hasOwnProperty.call(GAMES, game) || !TEAMS.includes(team) || !name || !(score >= 0) || score > GAMES[game])
       return res.status(400).json({ ok: false, error: 'bad-input' });
@@ -96,6 +106,11 @@ module.exports = async (req, res) => {
     if (Number(n) > PER_MIN) return res.status(429).json({ ok: false, error: 'too-many' });
 
     const low = name.toLowerCase(), member = team + '|' + low;
+    const egg = (b.egg === true || b.egg === 1 || b.egg === '1') && game === 'space' && score >= EGG_PTS;
+    if (egg) {   // the million counts once per player: a repeat claim (e.g. from another device) is taken back off
+      const [added] = await redis([['SADD', K + 'egg', member]]);
+      if (!Number(added)) score -= EGG_PTS;
+    }
     await redis([
       ['ZADD', K + 'top:' + game, 'GT', score, member],      // GT: keeps each player's best
       ['HSET', K + 'names', member, name],
