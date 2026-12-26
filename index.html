@@ -635,7 +635,7 @@ async function netFlush(){                              // send queued scores, o
     let q=pending();
     while(q.length){
       const e=q[0], j=await netCall({method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:e.name,team:e.team,game:e.game,score:e.score,egg:e.egg?1:0})});
+        body:JSON.stringify({name:e.name,team:e.team,game:e.game,score:e.score,egg:+e.egg||0})});
       if(!j||(!j.ok&&j.error!=='bad-input'&&j.error!=='closed')) break;   // offline, busy or no database yet: try again later
       q=pending().filter(x=>x.id!==e.id); setPending(q);
       if(j.ok&&netApply(j)&&NET.want===e.id){ NET.me=j.me||null; const el=$('oRank'); if(el&&el.dataset.id===e.id) el.innerHTML=rankHTML(e.game,e.score); }
@@ -656,7 +656,7 @@ function submitScore(game,score,egg){
     list.sort((a,b)=>b.score-a.score); if(list.length>10) list.length=10;
     const t=d.teams[player.team]; if(t){ t.total+=score; t.games++; t.best=Math.max(t.best,score); t[game]=(t[game]||0)+score; }
   }
-  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name:player.name,team:player.team,game,score,egg:egg?1:0};
+  const e={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),name:player.name,team:player.team,game,score,egg:+egg||0};
   setPending(pending().concat(e)); NET.want=e.id; NET.me=null; netFlush();
   return e.id;
 }
@@ -667,14 +667,11 @@ function rankHTML(game,score){
   return (me&&me.rank!=null?`อันดับที่ ${(me.rank+1).toLocaleString()} จาก ${me.of.toLocaleString()} คน · `:'')+`สถิติสูงสุดของคุณ: ${best.toLocaleString()}`;
 }
 /* Star Rebels secret mission: its million is paid once per player (name + team); the server checks too */
-const EGGK='villainMerge.egg.v1', eggKey=()=>player.team+'|'+player.name.toLowerCase();
-const eggList=()=>{try{return JSON.parse(localStorage.getItem(EGGK))||[]}catch{return[]}};
-const eggClaimed=()=>eggList().includes(eggKey());
+const eggKey=()=>player.team+'|'+player.name.toLowerCase();
 const GOLDK='villainMerge.gold.v1';   // golden comets collected so far, per player
 const goldAll=()=>{try{return JSON.parse(localStorage.getItem(GOLDK))||{}}catch{return{}}};
 const goldGet=()=>goldAll()[eggKey()]|0;
 function goldSet(n){ const a=goldAll(); a[eggKey()]=n; try{localStorage.setItem(GOLDK,JSON.stringify(a))}catch{} }
-function markEgg(){ const a=eggList(); if(!a.includes(eggKey())){ a.push(eggKey()); try{localStorage.setItem(EGGK,JSON.stringify(a))}catch{} } }
 const rankLine=(game,score,id)=>`<span id="oRank" data-id="${id}">${rankHTML(game,score)}</span>`;
 
 /* ================= START SCREEN ================= */
@@ -784,10 +781,9 @@ function goHome(){ running=false; memStop(); if(window.SW&&SW.stop) SW.stop(); $
 let spaceFrom=0;
 function spaceStart(again,from=0){
   show('space');
-  SW.start({name:player.name,team:player.team,color:TEAMS[player.team].c,crawl:!again,from,eggClaimed:eggClaimed(),gold:goldGet(),onGold:goldSet,onEnd:spaceEnd});
+  SW.start({name:player.name,team:player.team,color:TEAMS[player.team].c,crawl:!again,from,gold:goldGet(),onGold:goldSet,onEnd:spaceEnd});
 }
 function spaceEnd(r){
-  if(r.egg) markEgg();
   if(r.result==='quit'){ if(r.score>0) submitScore('space',r.score,r.egg); goHome(); return; }
   spaceFrom=r.stage-1;
   $('oContRow').style.display=r.result==='lose'&&r.stage>1?'':'none';
@@ -796,7 +792,7 @@ function spaceEnd(r){
   $('oHero').src=r.img; $('oHero').style.imageRendering='';
   $('oScore').textContent=r.score.toLocaleString();
   $('oMsg').innerHTML=`${esc(player.name)} · ${TEAMS[player.team].th}<br>`+
-    (r.egg?'🌠 ค้นพบภารกิจลับ 11! +1,000,000 แต้ม<br>':'')+
+    (r.egg?`🌠 ค้นพบภารกิจลับ 11${r.egg>1?' ×'+r.egg:''}! +${(r.egg*1e6).toLocaleString()} แต้ม<br>`:'')+
     (r.result==='win'?'ปกป้องกาแล็กซีสำเร็จครบทั้ง 6 ภารกิจ!':`ไปถึงภารกิจที่ ${r.stage}/${r.stages}`)+` · ยิงตก ${r.kills.toLocaleString()} ลำ<br>`+
     rankLine('space',r.score,sid)+
     `<br>+${r.score.toLocaleString()} แต้มให้${TEAMS[player.team].th}!`;
@@ -1213,7 +1209,7 @@ function timeUp(){
     if($('game').classList.contains('active')&&running&&score>0) submitScore('merge',score);
     else if($('memory').classList.contains('active')&&mem.started&&!mem.done&&mem.score>0){ mem.done=true; submitScore('memory',mem.score); }
     else if($('space').classList.contains('active')&&window.SW&&SW.current){
-      const c=SW.current(); if(c.run&&c.score>0){ if(c.egg) markEgg(); submitScore('space',c.score,c.egg); } }
+      const c=SW.current(); if(c.run&&c.score>0) submitScore('space',c.score,c.egg); }
   }catch(e){}
   startTitle.textContent='🏁 หมดเวลาแล้ว! ขอบคุณทุกคนที่มาร่วมสนุก — นี่คือผลการแข่งขันสุดท้าย';
   const bar=$('closeBar'); bar.className='closebar done'; bar.textContent=`🏁 ปิดรับคะแนนแล้ว · ${closeText()} น. (เวลาไทย)`;

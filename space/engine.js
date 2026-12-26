@@ -21,7 +21,7 @@ const STAGES=[
 /* Easter egg: shoot 11 golden comets (progress is kept between games) and a secret mission 11 opens after the
    current mission. If the pilot falls in it, the route stays open for the next game. */
 const EGG={th:6,name:'เนบิวลาทองคำ',title:'ขุมทรัพย์แห่งพลัง',rows:['iiiiiiii','bibbbbib','iiiiiiii'],speed:34,fire:.9,dive:.7,egg:1};
-const GOLD_N=11, EGG_PTS=1000000, EGG_AGAIN=11111;   // the million is paid once per player; a repeat visit gets a small bonus
+const GOLD_N=11, EGG_PTS=1000000;   // paid every time the secret mission is cleared; a new hunt can start right after
 const PTS={f:100,i:150,b:250}, HP={f:1,i:1,b:3};
 const PU={
   rapid:{c:'255,170,60',ic:'R',th:'ยิงรัว!'},
@@ -42,7 +42,7 @@ function reset(){
     shots:[],eshots:[],tps:[],enemies:[],parts:[],rings:[],rocks:[],pups:[],texts:[],actors:[],waiters:[],tweens:[],
     boss:null,ace:null,aceDue:false,wing:null,form:null,bar:null,fireT:2,diveT:4,rockT:2,shake:0,flash:0,flashCol:'255,255,255',
     hyper:0,starV:1,bgA:0,vision:0,drag:null,mouse:null,tipT:0,forceTip:false,inCrawl:false,
-    gold:[],goldN:0,goldT:5,goldHint:false,eggOpen:false,eggDone:false,eggClaim:false,curSt:null});
+    gold:[],goldN:0,goldT:5,goldHint:false,eggOpen:false,eggs:0,curSt:null});
   G.p={x:G.CX,y:G.yMax,mx:0,inv:0,shield:0,rapid:0,spread:0,cool:0,side:1,alive:false,show:false,bank:0,enter:0};
   hudC={};
 }
@@ -272,7 +272,7 @@ function hud(){
   const b=G.bar;
   hset('bar',b?Math.ceil(b.f*200)/2:-1,v=>{ E.boss.classList.toggle('on',v>=0); root.classList.toggle('boss',v>=0); if(v>=0) E.bossFill.style.width=v+'%'; });
   hset('bname',b?b.n:'',v=>E.bossName.textContent=v);
-  hset('gold',G.eggDone?'':G.eggOpen?'open':G.goldN,v=>E.gold.textContent=v==='open'?'★ ภารกิจลับเปิดแล้ว!':v?'★ '+v+'/'+GOLD_N:'');
+  hset('gold',G.eggOpen?'open':G.goldN,v=>E.gold.textContent=v==='open'?'★ ภารกิจลับเปิดแล้ว!':v?'★ '+v+'/'+GOLD_N:'');
 }
 
 /* ---------- player ---------- */
@@ -1021,19 +1021,18 @@ async function playStage(st){
   G.armed=false; G.form=null; G.curSt=null;
 }
 async function secretMission(ok){
-  G.eggDone=true; const again=!!opts.eggClaimed;
   E.stage.innerHTML='ภารกิจลับ 11<small>'+EGG.name+'</small>';
   await hyperJump(EGG.th); if(!ok()) return;
   AU.droid(8); await St.talk('egg',vars()); if(!ok()) return;
   St.banner('ภารกิจลับ 11',EGG.title+' · '+EGG.name,'clear');
   await playStage(EGG); if(!ok()) return;
-  const bonus=again?EGG_AGAIN:EGG_PTS; G.score+=bonus; G.eggClaim=!again;
+  const bonus=EGG_PTS; G.score+=bonus; G.eggs++;
   AU.fanfare(); G.eshots.length=0; G.flash=.6; G.flashCol='255,225,140';
   text(G.p.x,G.p.y-60*G.SC,'+'+bonus.toLocaleString(),'255,215,90',1);
-  St.banner(again?'กลับมาเยือนอีกครั้ง':'ค้นพบขุมทรัพย์!','+'+bonus.toLocaleString()+' แต้ม','clear');
+  St.banner('ค้นพบขุมทรัพย์!'+(G.eggs>1?' ×'+G.eggs:''),'+'+bonus.toLocaleString()+' แต้ม','clear');
   await wait(3); if(!ok()) return;
-  G.goldN=0; if(opts.onGold) opts.onGold(0);   // the route is used up; a new hunt can start
-  await St.talk(again?'eggagain':'eggpost',vars());
+  G.eggOpen=false; G.goldN=0; G.goldT=rand(7,10); if(opts.onGold) opts.onGold(0);   // the route is used up; a new hunt starts now
+  await St.talk('eggpost',vars());
 }
 async function runGame(sid,withCrawl,from){
   const ok=()=>sid===G.sid&&!G.over&&!G.dead;
@@ -1047,7 +1046,7 @@ async function runGame(sid,withCrawl,from){
     await St.talk('s'+(i+1)+'pre',vars()); if(!ok()) return;
     St.banner('ภารกิจ '+(i+1),st.title+' · '+st.name);
     if(i===0) tip(COARSE?'ลากนิ้วที่ไหนก็ได้เพื่อบังคับยาน · ยานยิงอัตโนมัติ':'ใช้เมาส์หรือปุ่มลูกศรบังคับยาน · ยานยิงอัตโนมัติ',6);
-    if(i===from&&G.eggOpen) later(7,()=>{ if(G.armed&&!G.eggDone) tip('BX-7: วี้ด! [เส้นทางลับยังเปิดอยู่! ผ่านภารกิจนี้แล้วไปภารกิจลับ 11 กัน]',5); });
+    if(i===from&&G.eggOpen) later(7,()=>{ if(G.armed&&G.eggOpen) tip('BX-7: วี้ด! [เส้นทางลับยังเปิดอยู่! ผ่านภารกิจนี้แล้วไปภารกิจลับ 11 กัน]',5); });
     if(i===3) later(9,()=>{ if(G.stage===3&&G.armed) tip(COARSE?'แตะปุ่ม ◆ ยิงตอร์ปิโดนำวิถีใส่จุดอ่อน!':'กด Space ยิงตอร์ปิโดนำวิถีใส่จุดอ่อน!',4.5); });
     await playStage(st); if(!ok()) return;
     const bonus=(i+1)*1000+(G.hitStage?0:2000);
@@ -1057,7 +1056,7 @@ async function runGame(sid,withCrawl,from){
     await wait(2.8); if(!ok()) return;
     AU.music('calm');
     await St.talk('s'+(i+1)+'post',vars()); if(!ok()) return;
-    if(G.eggOpen&&!G.eggDone){ await secretMission(ok); if(!ok()) return; }
+    if(G.eggOpen){ await secretMission(ok); if(!ok()) return; }
   }
   G.ctrl=false; AU.launch(); tween(G,'starV',6,2);
   tween(G.p,'y',-140,2.2,t=>t*t); await wait(2.4); if(!ok()) return;
@@ -1066,7 +1065,7 @@ async function runGame(sid,withCrawl,from){
 }
 function finish(result){
   if(G.over) return; G.over=true; G.armed=false; G.dead=true; AU.music('off'); St.abort();
-  const data={score:G.score,result,stage:Math.min(STAGES.length,G.stage+1),stages:STAGES.length,kills:G.kills,egg:G.eggClaim,img:SW.shipImage(opts.color)};
+  const data={score:G.score,result,stage:Math.min(STAGES.length,G.stage+1),stages:STAGES.length,kills:G.kills,egg:G.eggs,img:SW.shipImage(opts.color)};
   if(result==='quit'){ opts.onEnd&&opts.onEnd(data); return; }
   setTimeout(()=>{ if(G.over&&G.run&&opts.onEnd) opts.onEnd(data); },450);
 }
@@ -1098,7 +1097,7 @@ SW.stop=function(){
   cancelAnimationFrame(raf); raf=0; E.pause.classList.remove('on'); root.classList.remove('crawl');
   document.body.classList.remove('sw-on'); exitFull();
 };
-SW.current=()=>({run:!!(G.run&&!G.over),score:G.score|0,egg:!!G.eggClaim});   // used when the event closes mid-game
+SW.current=()=>({run:!!(G.run&&!G.over),score:G.score|0,egg:G.eggs});   // used when the event closes mid-game
 SW.shipImage=c=>SW.art.player(c||opts.color||'#4b8dff').c.toDataURL();
 let tieURL=null;
 SW.preview=c=>({ship:SW.shipImage(c),tie:tieURL||(tieURL=SW.art.enemies().f.c.toDataURL())});

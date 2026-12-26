@@ -13,7 +13,7 @@
          cukr:teams           hash, "<team>:total|games|merge|memory|space" -> sums over every game played
          cukr:teambest        sorted set, team -> best single score
          cukr:players:<team>  set of lowercased names
-         cukr:egg             set of members who were paid the Star Rebels secret-mission million
+         cukr:egg             set of members who have cleared the Star Rebels secret mission (the finder count)
 
    The event closes at EVENT_CLOSE_AT (an ISO time; default midnight Thai time, 27 Dec 2026): after it,
    plus a short grace for games that ended right at the deadline, new scores are refused. */
@@ -25,7 +25,8 @@ const K = 'cukr:';                                                  // key prefi
 const PER_MIN = 60;                                                 // score posts allowed per IP per minute
 const CLOSE_AT = Date.parse(process.env.EVENT_CLOSE_AT || '2026-12-27T00:00:00+07:00');
 const GRACE = 120000;                                               // ms after closing that in-flight scores still count
-const EGG_PTS = 1000000;                                            // the secret mission bonus, paid once per player
+const EGG_PTS = 1000000;                                            // the secret mission bonus, paid every time
+const MAX_EGGS = 30;                                                // most secret missions believable in one run
 
 function env(...suffixes) {
   for (const s of suffixes) for (const k of Object.keys(process.env)) if (k.endsWith(s) && process.env[k]) return process.env[k];
@@ -98,7 +99,10 @@ module.exports = async (req, res) => {
     const game = String(b.game || ''), team = String(b.team || '');
     let score = Math.floor(Number(b.score));
     const name = Array.from(String(b.name || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()).slice(0, 16).join('').trim();
-    if (!Object.prototype.hasOwnProperty.call(GAMES, game) || !TEAMS.includes(team) || !name || !(score >= 0) || score > GAMES[game])
+    // Star Rebels: each cleared secret mission adds a million, so the believable top score rises with it
+    let eggs = game === 'space' ? Math.floor(Number(b.egg === true ? 1 : b.egg)) || 0 : 0;
+    eggs = Math.max(0, Math.min(MAX_EGGS, eggs, Math.floor(score / EGG_PTS) || 0));
+    if (!Object.prototype.hasOwnProperty.call(GAMES, game) || !TEAMS.includes(team) || !name || !(score >= 0) || score > GAMES[game] + eggs * EGG_PTS)
       return res.status(400).json({ ok: false, error: 'bad-input' });
 
     const ip = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
@@ -106,12 +110,8 @@ module.exports = async (req, res) => {
     if (Number(n) > PER_MIN) return res.status(429).json({ ok: false, error: 'too-many' });
 
     const low = name.toLowerCase(), member = team + '|' + low;
-    const egg = (b.egg === true || b.egg === 1 || b.egg === '1') && game === 'space' && score >= EGG_PTS;
-    if (egg) {   // the million counts once per player: a repeat claim (e.g. from another device) is taken back off
-      const [added] = await redis([['SADD', K + 'egg', member]]);
-      if (!Number(added)) score -= EGG_PTS;
-    }
     await redis([
+      ...(eggs ? [['SADD', K + 'egg', member]] : []),
       ['ZADD', K + 'top:' + game, 'GT', score, member],      // GT: keeps each player's best
       ['HSET', K + 'names', member, name],
       ['HINCRBY', K + 'teams', team + ':total', score],
