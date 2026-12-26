@@ -22,6 +22,7 @@ const STAGES=[
    current mission. If the pilot falls in it, the route stays open for the next game. */
 const EGG={th:6,name:'เนบิวลาทองคำ',title:'ขุมทรัพย์แห่งพลัง',rows:['iiiiiiii','bibbbbib','iiiiiiii'],speed:34,fire:.9,dive:.7,egg:1};
 const GOLD_N=11, EGG_PTS=1000000;   // paid every time the secret mission is cleared; a new hunt can start right after
+const GOLD_Q=[4,4,4,4,3,3];          // golden comets per mission: 22 in a full game; any a mission ends too soon for carry over
 const PTS={f:100,i:150,b:250}, HP={f:1,i:1,b:3};
 const PU={
   rapid:{c:'255,170,60',ic:'R',th:'ยิงรัว!'},
@@ -42,7 +43,7 @@ function reset(){
     shots:[],eshots:[],tps:[],enemies:[],parts:[],rings:[],rocks:[],pups:[],texts:[],actors:[],waiters:[],tweens:[],
     boss:null,ace:null,aceDue:false,wing:null,form:null,bar:null,fireT:2,diveT:4,rockT:2,shake:0,flash:0,flashCol:'255,255,255',
     hyper:0,starV:1,bgA:0,vision:0,drag:null,mouse:null,tipT:0,forceTip:false,inCrawl:false,
-    gold:[],goldN:0,goldT:5,goldHint:false,eggOpen:false,eggs:0,curSt:null});
+    gold:[],goldN:0,goldT:3,goldLeft:0,goldSeen:0,goldHint:false,eggOpen:false,eggs:0,curSt:null});
   G.p={x:G.CX,y:G.yMax,mx:0,inv:0,shield:0,rapid:0,spread:0,cool:0,side:1,alive:false,show:false,bank:0,enter:0};
   hudC={};
 }
@@ -272,7 +273,8 @@ function hud(){
   const b=G.bar;
   hset('bar',b?Math.ceil(b.f*200)/2:-1,v=>{ E.boss.classList.toggle('on',v>=0); root.classList.toggle('boss',v>=0); if(v>=0) E.bossFill.style.width=v+'%'; });
   hset('bname',b?b.n:'',v=>E.bossName.textContent=v);
-  hset('gold',G.eggOpen?'open':G.goldN,v=>E.gold.textContent=v==='open'?'★ ภารกิจลับเปิดแล้ว!':v?'★ '+v+'/'+GOLD_N:'');
+  hset('gold',(G.eggOpen?'o':'')+G.goldN,()=>{ const n=G.goldN;
+    E.gold.textContent=G.eggOpen?'★ ภารกิจลับเปิดแล้ว!'+(n>GOLD_N?' · '+(n-GOLD_N)+'/'+GOLD_N:''):n?'★ '+n+'/'+GOLD_N:''; });
 }
 
 /* ---------- player ---------- */
@@ -520,7 +522,8 @@ function damageAce(d){
 /* ---------- golden comets (easter egg) ---------- */
 function updateGold(dt){
   const S=G.SC;
-  if(G.armed&&G.ctrl&&!G.eggOpen&&!(G.curSt&&G.curSt.egg)){ G.goldT-=dt; if(G.goldT<=0){ G.goldT=rand(7,10); spawnGold(); } }
+  if(G.goldLeft>0&&G.armed&&G.ctrl&&!(G.curSt&&G.curSt.egg)){   // a backlog from a mission that ended early comes faster
+    G.goldT-=dt; if(G.goldT<=0){ G.goldLeft--; G.goldT=G.goldLeft>=4?rand(2.6,3.4):rand(4.2,5.6); spawnGold(); } }
   for(const c of G.gold){
     c.t+=dt; c.x+=c.vx*dt; c.y=c.y0+Math.sin(c.t*2.6)*16*S;
     if(Math.random()<.8) part({k:1,x:c.x-Math.sign(c.vx)*9*S,y:c.y,vx:-c.vx*.2,vy:rand(-10,10),life:.4,r:7*S,col:'255,205,90'});
@@ -530,14 +533,15 @@ function updateGold(dt){
 }
 function spawnGold(){
   const S=G.SC, side=Math.random()<.5?-1:1;
-  G.gold.push({x:side<0?G.BL-30:G.BR+30,y0:rand(G.H*.3,G.H*.46),y:0,vx:-side*rand(150,185)*Math.max(.8,S),t:0});
-  if(!G.goldHint){ G.goldHint=true; AU.droid(5); tip('BX-7: บี๊บ?! [ดาวหางทองคำ! ตำนานเล่าว่าใครยิงได้ครบ '+GOLD_N+' ดวง จะพบเส้นทางลับ...]',6); }
+  G.goldSeen++; G.gold.push({x:side<0?G.BL-30:G.BR+30,y0:rand(G.H*.3,G.H*.46),y:0,vx:-side*rand(150,185)*Math.max(.8,S),t:0});
+  if(!G.goldHint){ G.goldHint=true; AU.droid(5); tip('BX-7: บี๊บ?! [ดาวหางทองคำ! ทั้งเกมจะผ่านมา 22 ดวง ตำนานเล่าว่าใครยิงได้ครบ '+GOLD_N+' ดวง จะพบเส้นทางลับ...]',7); }
 }
 function grabGold(c){
   const S=G.SC; c.dead=true; G.goldN++; AU.gold(); addPts(250); if(opts.onGold) opts.onGold(G.goldN);
   sparks(c.x,c.y,16,'255,215,100',260,.6); puff(c.x,c.y,'255,235,160',30*S,.3);
+  if(G.eggOpen){ text(c.x,c.y,'★ รอบถัดไป '+(G.goldN-GOLD_N)+'/'+GOLD_N,'255,215,90',1); return; }   // already open: counts toward the next route
   if(G.goldN<GOLD_N){ text(c.x,c.y,'★ '+G.goldN+'/'+GOLD_N,'255,215,90',1); return; }
-  G.eggOpen=true; for(const o of G.gold) o.dead=true; AU.fanfare();
+  G.eggOpen=true; AU.fanfare();
   text(c.x,c.y,'★ ครบ '+GOLD_N+' ดวง!','255,215,90',1);
   St.banner('เส้นทางลับเปิดแล้ว!','ภารกิจลับ 11 รออยู่หลังจบภารกิจนี้','clear');
 }
@@ -1031,7 +1035,7 @@ async function secretMission(ok){
   text(G.p.x,G.p.y-60*G.SC,'+'+bonus.toLocaleString(),'255,215,90',1);
   St.banner('ค้นพบขุมทรัพย์!'+(G.eggs>1?' ×'+G.eggs:''),'+'+bonus.toLocaleString()+' แต้ม','clear');
   await wait(3); if(!ok()) return;
-  G.eggOpen=false; G.goldN=0; G.goldT=rand(7,10); if(opts.onGold) opts.onGold(0);   // the route is used up; a new hunt starts now
+  G.goldN-=GOLD_N; G.eggOpen=G.goldN>=GOLD_N; if(opts.onGold) opts.onGold(G.goldN);   // this route is used up; extra comets count toward the next
   await St.talk('eggpost',vars());
 }
 async function runGame(sid,withCrawl,from){
@@ -1045,6 +1049,7 @@ async function runGame(sid,withCrawl,from){
     if(!ok()) return;
     await St.talk('s'+(i+1)+'pre',vars()); if(!ok()) return;
     St.banner('ภารกิจ '+(i+1),st.title+' · '+st.name);
+    G.goldLeft+=GOLD_Q[i]||0; G.goldT=3;
     if(i===0) tip(COARSE?'ลากนิ้วที่ไหนก็ได้เพื่อบังคับยาน · ยานยิงอัตโนมัติ':'ใช้เมาส์หรือปุ่มลูกศรบังคับยาน · ยานยิงอัตโนมัติ',6);
     if(i===from&&G.eggOpen) later(7,()=>{ if(G.armed&&G.eggOpen) tip('BX-7: วี้ด! [เส้นทางลับยังเปิดอยู่! ผ่านภารกิจนี้แล้วไปภารกิจลับ 11 กัน]',5); });
     if(i===3) later(9,()=>{ if(G.stage===3&&G.armed) tip(COARSE?'แตะปุ่ม ◆ ยิงตอร์ปิโดนำวิถีใส่จุดอ่อน!':'กด Space ยิงตอร์ปิโดนำวิถีใส่จุดอ่อน!',4.5); });
@@ -1056,7 +1061,7 @@ async function runGame(sid,withCrawl,from){
     await wait(2.8); if(!ok()) return;
     AU.music('calm');
     await St.talk('s'+(i+1)+'post',vars()); if(!ok()) return;
-    if(G.eggOpen){ await secretMission(ok); if(!ok()) return; }
+    while(G.eggOpen){ await secretMission(ok); if(!ok()) return; }
   }
   G.ctrl=false; AU.launch(); tween(G,'starV',6,2);
   tween(G.p,'y',-140,2.2,t=>t*t); await wait(2.4); if(!ok()) return;
@@ -1084,7 +1089,7 @@ SW.start=function(o){
   opts=Object.assign({name:'นักบิน',team:'blue',color:'#4b8dff'},o||{});
   AU.init(); G.run=false; G.sid++; St.hideAll();
   reset(); resize(); G.p.x=G.CX; initSprites(opts.color);
-  G.goldN=clamp(opts.gold|0,0,GOLD_N); G.eggOpen=G.goldN>=GOLD_N;
+  G.goldN=clamp(opts.gold|0,0,GOLD_N*2); G.eggOpen=G.goldN>=GOLD_N;
   G.run=true; E.pause.classList.remove('on'); E.mute.textContent=AU.muted()?'🔇':'🔊';
   E.tip.classList.remove('on'); E.stage.innerHTML=''; root.classList.remove('crawl');
   document.body.classList.add('sw-on'); goFull(); AU.music('off');
